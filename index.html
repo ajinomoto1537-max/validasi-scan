@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Validasi Check - Scan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e8edf1; --panel:#ffffff; --ink:#13212e; --muted:#5b6b7a; --line:#c9d3dc;
+  --accent:#ffc928; --accent-ink:#2b2100; --danger:#b3261e; --ok:#17613a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif}
+h1,h2{font-family:'Barlow Condensed',Barlow,sans-serif;margin:0;letter-spacing:.01em}
+button,input,select{font:inherit}
+.hidden{display:none!important}
+
+
+/* Login */
+#login{min-height:100vh;display:grid;place-items:center;padding:20px}
+.login-card{width:min(380px,100%);background:var(--panel);border:2px solid var(--ink);border-radius:6px;padding:28px;
+  box-shadow:8px 8px 0 var(--accent)}
+.login-card h1{font-size:34px;line-height:1}
+.login-card p{color:var(--muted);margin:6px 0 20px}
+
+/* Form */
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,select{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:4px;background:#fff;color:var(--ink)}
+input:focus,select:focus,button:focus-visible{outline:3px solid var(--accent);outline-offset:1px;border-color:var(--ink)}
+.btn{display:inline-block;padding:10px 18px;border:2px solid var(--ink);border-radius:4px;background:var(--accent);
+  color:var(--accent-ink);font-weight:700;cursor:pointer}
+.btn:hover{filter:brightness(.96)}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.ghost{background:#fff;color:var(--ink)}
+.btn.wide{width:100%;margin-top:18px}
+.msg{margin-top:12px;font-weight:600}
+.msg.err{color:var(--danger)} .msg.ok{color:var(--ok)}
+
+/* App */
+header{background:var(--ink);color:#fff;display:flex;align-items:center;gap:14px;padding:12px 24px}
+header h1{font-size:26px;flex:1}
+header .who{color:#c9d3dc}
+header .btn{padding:6px 12px;background:transparent;color:#fff;border-color:#fff}
+main{max-width:1100px;margin:0 auto;padding:24px;display:grid;gap:24px;grid-template-columns:350px 1fr}
+@media(max-width:820px){main{grid-template-columns:1fr;padding:14px}}
+.panel{background:var(--panel);border:1.5px solid var(--line);border-radius:6px;padding:20px}
+.panel h2{font-size:24px;margin-bottom:4px}
+.row{display:flex;gap:10px} .row>*{flex:1;min-width:0}
+.hint{color:var(--muted);font-size:13px;margin:4px 0 0}
+.btn.small{padding:3px 10px;font-size:13px}
+.preview{margin-top:14px;border:1.5px solid var(--ink);border-radius:6px;padding:10px 12px;background:#fffbe8;font-size:14px}
+.preview.bad{border-color:var(--danger);background:#fdeceb;color:var(--danger);font-weight:600}
+.preview dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+.preview dt{color:var(--muted);font-weight:600} .preview dd{margin:0;font-weight:600;word-break:break-word}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tab{padding:6px 14px;border:1.5px solid var(--line);border-radius:999px;background:#fff;cursor:pointer;font-weight:600}
+.tab[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+
+/* Tabel */
+.tablewrap{overflow:auto;max-height:430px;margin-top:10px}   /* riwayat dibatasi tingginya, scroll vertikal */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{background:#f3f6f8;font-weight:700;position:sticky;top:0;z-index:1}
+td.code{font-weight:700;cursor:pointer}
+td.code:hover{text-decoration:underline}
+
+
+/* ===== Tampilan HP ===== */
+#nav,#toast{display:none}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:20;
+  background:var(--ink);color:#fff;border-radius:6px;padding:12px 14px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#toast.err{background:var(--danger)} #toast.ok{background:var(--ok)}
+@media(max-width:820px){
+  body{padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+  input,select,.btn{min-height:46px;font-size:16px}          /* 16px: iOS tidak zoom saat mengetik */
+  .btn.small{min-height:38px;font-size:14px}
+  header{padding:10px 14px;gap:10px;position:sticky;top:0;z-index:10}
+  header h1{font-size:22px}
+  header .who{font-size:13px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header .btn{min-height:36px;font-size:14px;padding:4px 12px}
+  main{display:block;padding:12px}
+  main > section:last-child{display:contents}
+  .panel{padding:16px;margin:0 0 12px!important}
+  #formPanel,#resultPanel,#historyPanel{display:none}
+  body[data-tab=form] #formPanel,
+  body[data-tab=result] #resultPanel,
+  body[data-tab=history] #historyPanel{display:block}
+  .login-card{padding:22px;box-shadow:5px 5px 0 var(--accent)}
+  #labels{grid-template-columns:1fr}
+  #resultHead{flex-wrap:wrap}
+  #search{max-width:none!important;flex-basis:100%}
+  #historyPanel .row{flex-wrap:wrap}
+
+  /* riwayat: tabel menjadi kartu */
+  .tablewrap{overflow-x:visible;overflow-y:auto;max-height:60vh}
+  table,tbody,tr,td{display:block;width:100%}
+  thead{display:none}
+  tr{border:1.5px solid var(--line);border-radius:6px;padding:8px 12px;margin-bottom:10px;background:#fff}
+  td{border:0;padding:3px 0;white-space:normal;display:flex;justify-content:space-between;gap:12px;text-align:right}
+  td::before{content:attr(data-l);color:var(--muted);font-weight:600;text-align:left;flex:0 0 auto}
+  td.code{font-size:17px;text-align:left;display:block;padding-bottom:6px}
+  td.code::before{content:none}
+  td.act{display:block;padding-top:8px} td.act::before{content:none} td.act .btn{width:100%}
+
+  /* bilah menu bawah */
+  #nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:15;background:var(--ink);
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));gap:6px}
+  #nav button{flex:1;min-height:52px;border:0;border-radius:6px;background:transparent;color:#c9d3dc;font-weight:700;cursor:pointer}
+  #nav button[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
+  #toast.show{display:block}
+}
+@media(max-width:360px){.row{flex-direction:column;gap:0}}
+
+
+/* ===== Halaman scan (Preparation / Final Check Inspection) ===== */
+.scanmain{max-width:1100px;margin:0 auto;padding:24px;display:grid;gap:24px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start}
+@media(max-width:820px){.scanmain{grid-template-columns:1fr;padding:12px;gap:0} header h1.long{font-size:15px;line-height:1.15;letter-spacing:.02em}}
+#scanInput{font-size:22px;padding:14px 16px;font-weight:700;letter-spacing:.02em;border-width:2px;border-color:var(--ink)}
+.alert{margin-top:12px;padding:14px 16px;border-radius:6px;border:2px solid;font-weight:700;font-size:17px;line-height:1.3}
+.alert.ok{background:#e6f4ea;border-color:var(--ok);color:var(--ok)}
+.alert.warn{background:#fff4d6;border-color:#a06a00;color:#6b4700}
+.alert.err{background:#fdeceb;border-color:var(--danger);color:var(--danger);font-size:21px}
+tr.bad td{background:#fdeceb;color:var(--danger);font-weight:600}
+.stat{display:flex;align-items:center;gap:10px;margin-top:14px}
+.stat .grow{flex:1;color:var(--muted);font-weight:600}
+td.msgc{white-space:normal;min-width:200px}
+.camrow{display:flex;gap:10px;margin-top:10px}
+.camrow .btn{flex:1;text-align:center;margin:0;text-decoration:none}
+#camBox{margin-top:12px;border:2px solid var(--ink);border-radius:6px;padding:8px;background:#111}
+#camView{width:100%;min-height:120px}
+#camBox .hint{color:#c9d3dc;margin-top:8px}
+.pbatch{margin-top:12px;padding:10px 14px;border:2px solid var(--ink);border-radius:6px;background:#fffbe8;line-height:1.45}
+.pbatch.done{background:#e6f4ea;border-color:var(--ok);color:var(--ok)}
+.pbatch .miss{max-height:150px;overflow:auto;margin-top:6px;font-weight:700;font-size:14px}
+.pbatch summary{cursor:pointer;font-weight:600;margin-top:4px}
+
+/* ===== Halaman scan: SELALU tampilan HP (juga di komputer) ===== */
+body.scanmode{background:#c5d0d8}
+body.scanmode #app{max-width:480px;margin:0 auto;min-height:100vh;background:var(--bg)}
+body.scanmode header{padding:10px 14px;gap:10px;position:sticky;top:0;z-index:10}
+body.scanmode header h1{font-size:15px;line-height:1.15;letter-spacing:.02em}
+body.scanmode header .who{font-size:13px;max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.scanmode header .btn{min-height:36px;font-size:14px;padding:4px 12px}
+body.scanmode .scanmain{display:block;padding:12px;max-width:none}
+body.scanmode .scanmain .panel{padding:16px;margin:0 0 12px}
+body.scanmode input,body.scanmode .btn{min-height:46px;font-size:16px}
+body.scanmode #scanInput{font-size:22px}
+body.scanmode .btn.small{min-height:38px;font-size:14px}
+body.scanmode #scanAlert{position:sticky;top:62px;z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+body.scanmode #scanSubmit{position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+/* daftar & riwayat: tabel menjadi kartu */
+body.scanmode .scanmain .tablewrap{overflow-x:visible;overflow-y:auto;max-height:none}
+body.scanmode .scanmain section:last-child .tablewrap{max-height:60vh}
+body.scanmode .scanmain table,body.scanmode .scanmain tbody,body.scanmode .scanmain tr,body.scanmode .scanmain td{display:block;width:100%}
+body.scanmode .scanmain thead{display:none}
+body.scanmode .scanmain tr{border:1.5px solid var(--line);border-radius:6px;padding:8px 12px;margin-bottom:10px;background:#fff}
+body.scanmode .scanmain tr.bad{background:#fdeceb;border-color:var(--danger)}
+body.scanmode .scanmain td{border:0;padding:3px 0;white-space:normal;display:flex;justify-content:space-between;gap:12px;text-align:right;background:transparent}
+body.scanmode .scanmain td::before{content:attr(data-l);color:var(--muted);font-weight:600;text-align:left;flex:0 0 auto}
+body.scanmode .scanmain td.code{font-size:17px;text-align:left;display:block;padding-bottom:6px}
+body.scanmode .scanmain td.code::before{content:none}
+body.scanmode .scanmain td.act{display:block;padding-top:8px}
+body.scanmode .scanmain td.act::before{content:none}
+body.scanmode .scanmain td.act .btn{width:100%}
+body.scanmode .scanmain td.msgc{min-width:0}
+body.scanmode #toast.show{display:block;left:12px;right:12px;bottom:calc(80px + env(safe-area-inset-bottom));max-width:456px;margin:0 auto}
+
+@media(prefers-reduced-motion:no-preference){.login-card{animation:in .35s ease-out}}
+@keyframes in{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+</style>
+</head>
+<body class="scanmode">
+
+<!-- LOGIN -->
+<section id="login">
+  <div class="login-card">
+    <h1>Validasi Check</h1>
+    <p>Masuk untuk scan Preparation / Final Check.</p>
+    <label for="lu">Username</label>
+    <input id="lu" autocomplete="username">
+    <label for="lp">Password</label>
+    <input id="lp" type="password" autocomplete="current-password">
+    <button class="btn wide" id="loginBtn">Masuk</button>
+    <div class="msg err" id="loginMsg"></div>
+  </div>
+</section>
+
+<!-- APP -->
+<div id="app" class="hidden">
+  <header>
+    <h1 id="appTitle" class="long">Scan</h1>
+    <span class="who" id="who"></span>
+    <button class="btn" id="logoutBtn">Keluar</button>
+  </header>
+
+  <div id="scanApp" class="scanmain">
+    <section class="panel">
+      <h2 id="scanTitle">Preparation</h2>
+      <p class="hint" id="scanHint"></p>
+      <label for="scanInput">Scan barcode</label>
+      <input id="scanInput" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Arahkan scanner ke barcode…">
+      <div class="camrow">
+        <button class="btn ghost small" id="camBtn" type="button">Buka kamera</button>
+        <label class="btn ghost small" for="camFile">Ambil foto barcode</label>
+        <input id="camFile" type="file" accept="image/*" capture="environment" class="hidden">
+      </div>
+      <div id="camBox" class="hidden"><div id="camView"></div><p class="hint" id="camHint"></p></div>
+      <div id="camTmp" class="hidden"></div>
+      <div id="scanAlert" class="alert hidden" role="alert" aria-live="assertive"></div>
+      <div id="batchBox" class="pbatch hidden"></div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>No</th><th>Barcode</th><th>Item</th><th>Status</th><th></th></tr></thead>
+          <tbody id="scanList"></tbody>
+        </table>
+      </div>
+      <div class="stat"><span class="grow" id="scanCount"></span>
+        <button class="btn ghost small" id="scanClear">Kosongkan</button></div>
+      <button class="btn wide" id="scanSubmit" disabled>Submit</button>
+    </section>
+    <section class="panel">
+      <h2>Riwayat submit</h2>
+      <p class="hint">100 submit terakhir di halaman ini.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Barcode</th><th>Item</th><th>Oleh</th><th>Waktu</th></tr></thead>
+          <tbody id="scanHist"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+/* ============================================================
+ *  PENGATURAN: tempel URL web app Apps Script Anda di bawah ini
+ *  (Deploy > Manage deployments > salin "Web app URL", berakhiran /exec)
+ * ============================================================ */
+const API_URL = 'https://script.google.com/macros/s/AKfycbynLsktnC6zCWXm9dr7Hh16akGFgfnaHn7_ozDLpB0P87aOSDduj54H0YtRtorEEWZjcg/exec';
+
+let TOKEN = null, ME = null;
+const $ = id => document.getElementById(id);
+const errText = e => (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, '');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const mobile = () => window.matchMedia('(max-width:820px)').matches;
+
+/* Panggilan ke Apps Script (jalur doPost). Tanpa header khusus agar tidak ada preflight CORS. */
+async function api(fn, ...args){
+  if (!/^https:\/\/script\.google\.com\//.test(API_URL))
+    throw new Error('URL web app belum diisi. Buka file ini, ubah baris API_URL di bagian atas script.');
+  let res;
+  try{ res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn: fn, args: args }), redirect: 'follow' }); }
+  catch(e){ throw new Error('Tidak bisa terhubung ke server. Periksa internet dan URL web app.'); }
+  let j;
+  try{ j = await res.json(); }
+  catch(e){ throw new Error('Balasan server tidak dikenali. Pastikan deployment "Who has access" = Anyone, URL berakhiran /exec, dan sudah New version.'); }
+  if (!j.ok) throw new Error(j.error || 'Terjadi kesalahan di server.');
+  return j.data;
+}
+const run = api;   // nama yang dipakai kode scan di bawah
+
+function show(app){ $('login').classList.toggle('hidden', app); $('app').classList.toggle('hidden', !app); }
+function expired(e){
+  if (errText(e) === 'SESSION_EXPIRED'){
+    TOKEN = null; stopCam(); show(false); $('loginMsg').textContent = 'Sesi habis. Silakan masuk lagi.';
+    return true;
+  }
+  return false;
+}
+let toastTimer;
+function toast(text, cls){
+  const t = $('toast'); t.textContent = text; t.className = 'show ' + (cls || '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', 4500);
+}
+
+/* Login */
+async function doLogin(){
+  $('loginMsg').textContent = ''; $('loginBtn').disabled = true;
+  try{
+    const r = await api('login', $('lu').value, $('lp').value);
+    if (r.role === 'admin'){
+      try{ await api('logout', r.token); }catch(_){}
+      throw new Error('Akun ini khusus "Buat Label". Buka web utama untuk membuat label.');
+    }
+    startSession(r);
+  }catch(e){ $('loginMsg').textContent = errText(e); }
+  $('loginBtn').disabled = false;
+}
+function startSession(r){
+  TOKEN = r.token; ME = r;
+  $('who').textContent = r.username + ' (' + ROLE_LABEL[r.role] + ')';
+  $('appTitle').textContent = ROLE_LABEL[r.role].toUpperCase();
+  $('lp').value = '';
+  show(true); initScan(r.role);
+}
+$('loginBtn').onclick = doLogin;
+$('lp').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
+$('logoutBtn').onclick = async () => {
+  try{ await api('logout', TOKEN); }catch(_){}
+  TOKEN = null; SC.list = []; SC.q = []; SC.batch = null; stopCam();
+  $('scanAlert').className = 'alert hidden';
+  show(false);
+};
+
+/* ===== Halaman scan: Preparation & Final Check Inspection ===== */
+const ROLE_LABEL = { admin: 'Buat Label', prep: 'Preparation', qc: 'Final Check Inspection' };
+const SC = { role: null, list: [], q: [], busy: false, pumping: false, batch: null };
+
+function beep(ok){
+  try{
+    window.__ac = window.__ac || new (window.AudioContext || window.webkitAudioContext)();
+    const o = window.__ac.createOscillator(), g = window.__ac.createGain();
+    o.type = 'square'; o.frequency.value = ok ? 1100 : 200; g.gain.value = .08;
+    o.connect(g); g.connect(window.__ac.destination);
+    o.start(); o.stop(window.__ac.currentTime + (ok ? .1 : .6));
+  }catch(_){}
+}
+function scanAlert(text, cls){ const a = $('scanAlert'); a.className = 'alert ' + cls; a.textContent = text; }
+// di HP jangan memaksa fokus (keyboard layar akan menutupi halaman); scanner USB/Bluetooth tetap jalan di komputer
+const focusScan = () => { if (!mobile() && !$('scanApp').classList.contains('hidden')) $('scanInput').focus(); };
+
+function initScan(role){
+  SC.role = role; SC.list = []; SC.q = []; SC.batch = null; stopCam();
+  $('scanTitle').textContent = ROLE_LABEL[role];
+  $('scanHint').textContent = role === 'prep'
+    ? 'Scan barcode label satu per satu. Setelah semua benar, tekan Submit.'
+    : 'Scan barcode label memakai scanner, kamera HP, atau foto. Semua barcode harus SAMA PERSIS dengan satu kelompok submit di Preparation: tidak boleh kurang, lebih, atau campur kelompok lain. Jika berbeda, tidak bisa di-submit.';
+  $('scanAlert').className = 'alert hidden';
+  renderScan(); loadScanHistory(); setTimeout(focusScan, 100);
+}
+
+function renderScan(){
+  const bad = SC.list.some(x => !x.ok);
+  const okList = SC.list.filter(x => x.ok);
+  if (!okList.length) SC.batch = null;
+  const have = new Set(okList.map(x => x.code.toUpperCase()));
+  const missing = SC.batch ? SC.batch.codes.filter(c => !have.has(c.toUpperCase())) : [];
+  $('scanList').innerHTML = SC.list.length
+    ? SC.list.map((x, i) => '<tr class="' + (x.ok ? '' : 'bad') + '"><td data-l="No">' + (i + 1) + '</td>'
+        + '<td class="code" style="cursor:default">' + esc(x.code) + '</td><td data-l="Item">' + esc(x.item || '-') + '</td>'
+        + '<td data-l="Status" class="msgc">' + (x.ok ? '✓ ' + esc(x.msg || 'OK') : '✗ ' + esc(x.msg)) + '</td>'
+        + '<td class="act"><button class="btn ghost small" data-rm="' + i + '">Hapus</button></td></tr>').join('')
+    : '<tr><td colspan="5" style="color:var(--muted)">Belum ada barcode yang discan.</td></tr>';
+  const nBad = SC.list.length - okList.length;
+  $('scanCount').textContent = SC.list.length ? (okList.length + ' siap submit' + (nBad ? ' · ' + nBad + ' ditolak (hapus dulu)' : '')) : '';
+
+  // Final Check: kemajuan terhadap satu kelompok Preparation
+  const bb = $('batchBox'), wasOpen = !!(bb.querySelector('details') && bb.querySelector('details').open);
+  if (SC.role === 'qc' && SC.batch){
+    const tot = SC.batch.codes.length;
+    bb.className = 'pbatch' + (missing.length ? '' : ' done');
+    bb.innerHTML = '<b>Kelompok Preparation</b> oleh ' + esc(SC.batch.by) + ' (' + esc(SC.batch.time) + '): ' + tot + ' barcode.<br>'
+      + 'Terscan ' + (tot - missing.length) + ' · ' + (missing.length ? '<b>kurang ' + missing.length + '</b>' : '<b>lengkap, siap submit</b>')
+      + (missing.length ? '<details' + (wasOpen ? ' open' : '') + '><summary>Lihat yang belum discan</summary><div class="miss">' + missing.map(esc).join('<br>') + '</div></details>' : '');
+  } else { bb.className = 'pbatch hidden'; bb.innerHTML = ''; }
+
+  $('scanSubmit').disabled = !SC.list.length || bad || SC.busy || missing.length > 0;
+  $('scanSubmit').textContent = 'Submit' + (SC.list.length ? ' (' + SC.list.length + ')' : '');
+}
+
+$('scanInput').onkeydown = e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const v = $('scanInput').value.trim(); $('scanInput').value = '';
+  if (v){ SC.q.push(v); pumpScan(); }
+};
+
+async function pumpScan(){
+  if (SC.pumping) return; SC.pumping = true;
+  while (SC.q.length){
+    const code = SC.q.shift();
+    if (SC.list.some(x => x.code.toUpperCase() === code.toUpperCase())){
+      scanAlert('Barcode ' + code + ' sudah ada di daftar ini.', 'warn'); beep(false); continue;
+    }
+    try{
+      const r = await run('scanCheck', TOKEN, code, SC.list.filter(x => x.ok).map(x => x.code));
+      const row = { code: r.code || code, item: r.item || '', ok: !!r.ok,
+        msg: r.ok ? (SC.role === 'qc' ? 'SESUAI (Preparation oleh ' + r.prepBy + ', ' + r.prepTime + ')' : 'OK') : r.msg };
+      SC.list.push(row);
+      if (r.ok && SC.role === 'qc' && !SC.batch && r.batch) SC.batch = { codes: r.batch, by: r.prepBy, time: r.prepTime };
+      if (r.ok){ scanAlert('✓ ' + (SC.role === 'qc' ? 'SESUAI' : 'OK') + ' — ' + row.code + (row.item ? ' · ' + row.item : ''), 'ok'); beep(true); }
+      else { scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err'); }
+    }catch(e){
+      if (expired(e)){ SC.q = []; break; }
+      scanAlert(errText(e), 'err'); beep(false);
+    }
+    renderScan();
+  }
+  SC.pumping = false; renderScan(); focusScan();
+}
+
+$('scanList').onclick = e => {
+  const b = e.target.closest('button[data-rm]'); if (!b) return;
+  SC.list.splice(+b.dataset.rm, 1); renderScan();
+  if (!SC.list.some(x => !x.ok)) $('scanAlert').className = 'alert hidden';
+  focusScan();
+};
+$('scanClear').onclick = () => { SC.list = []; $('scanAlert').className = 'alert hidden'; renderScan(); focusScan(); };
+
+$('scanSubmit').onclick = async () => {
+  if (!SC.list.length || SC.busy) return;
+  SC.busy = true; renderScan();
+  try{
+    const r = await run('scanSubmit', TOKEN, SC.list.map(x => x.code));
+    if (r.saved){
+      SC.list = [];
+      scanAlert('✓ ' + r.saved + ' barcode berhasil disubmit (' + r.time + ').', 'ok'); beep(true);
+      loadScanHistory();
+    } else {
+      const m = {}, general = [];
+      r.rejected.forEach(x => { if (x.code) m[x.code] = x.msg; else general.push(x.msg); });
+      SC.list.forEach(x => { if (m[x.code]){ x.ok = false; x.msg = m[x.code]; } });
+      scanAlert(general.length ? 'Submit dibatalkan, tidak ada yang tersimpan. ' + general[0]
+        : 'Submit dibatalkan, tidak ada yang tersimpan. Hapus barcode yang merah lalu submit lagi.', 'err'); beep(false);
+    }
+  }catch(e){ if (!expired(e)){ scanAlert(errText(e), 'err'); beep(false); } }
+  SC.busy = false; renderScan(); focusScan();
+};
+
+async function loadScanHistory(){
+  try{
+    const rows = await run('scanHistory', TOKEN);
+    $('scanHist').innerHTML = rows.length
+      ? rows.map(r => '<tr><td class="code" style="cursor:default">' + esc(r.code) + '</td><td data-l="Item">' + esc(r.item)
+          + '</td><td data-l="Oleh">' + esc(r.by) + '</td><td data-l="Waktu">' + esc(r.time) + '</td></tr>').join('')
+      : '<tr><td colspan="4" style="color:var(--muted)">Belum ada data.</td></tr>';
+  }catch(e){ expired(e); }
+}
+// fokus selalu kembali ke kolom scan (scanner mengetik ke kolom yang aktif)
+document.addEventListener('click', e => { if (!e.target.closest('button,input,a')) focusScan(); });
+
+
+/* ===== Scan lewat kamera HP ===== */
+const CAM = { h5: null, on: false, last: {} };
+function loadScript_(src){
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = src; s.onload = res;
+    s.onerror = () => rej(new Error('gagal memuat pustaka scan')); document.head.appendChild(s);
+  });
+}
+async function ensureLib(){
+  if (window.Html5Qrcode) return;
+  try{ await loadScript_('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'); }
+  catch(_){ await loadScript_('https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js'); }
+  if (!window.Html5Qrcode) throw new Error('Pustaka scan kamera gagal dimuat. Periksa koneksi internet.');
+}
+function unlockAudio(){
+  try{
+    window.__ac = window.__ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (window.__ac.state === 'suspended') window.__ac.resume();
+  }catch(_){}
+}
+const camCfg = () => ({ formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128], useBarCodeDetectorIfSupported: true, verbose: false });
+
+function onCamCode(text){
+  text = String(text || '').trim(); if (!text) return;
+  const now = Date.now();
+  if (CAM.last[text] && now - CAM.last[text] < 3000) return;      // barcode yang sama masih di depan kamera
+  CAM.last[text] = now;
+  if (navigator.vibrate) navigator.vibrate(60);
+  SC.q.push(text); pumpScan();
+}
+async function startCam(){
+  unlockAudio();
+  $('camBox').classList.remove('hidden'); $('camHint').textContent = 'Membuka kamera…';
+  try{
+    await ensureLib();
+    CAM.h5 = new Html5Qrcode('camView', camCfg());
+    await CAM.h5.start({ facingMode: 'environment' },
+      { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * .92), height: Math.floor(Math.min(h, w) * .4) }) },
+      onCamCode, () => {});
+    CAM.on = true; $('camBtn').textContent = 'Tutup kamera';
+    $('camHint').textContent = 'Arahkan ke barcode. Boleh scan berturut-turut tanpa menutup kamera.';
+  }catch(e){
+    await stopCam();
+    const raw = String(e && (e.name ? e.name + ': ' + (e.message || '') : e.message) || e).slice(0, 120);
+    let st = 'tidak diketahui';
+    try{ st = (await navigator.permissions.query({ name: 'camera' })).state; }catch(_){}
+    scanAlert('Kamera tidak bisa dibuka. Status izin: ' + st + '. Detail: ' + raw
+      + '. Jika kotak "Izinkan kamera?" tidak pernah muncul, kamera diblokir oleh halaman Google/Apps Script. Pakai tombol "Ambil foto barcode".', 'warn');
+  }
+}
+async function stopCam(){
+  try{ if (CAM.h5){ if (CAM.on) await CAM.h5.stop(); await CAM.h5.clear(); } }catch(_){}
+  CAM.h5 = null; CAM.on = false;
+  $('camBox').classList.add('hidden'); $('camView').innerHTML = ''; $('camBtn').textContent = 'Buka kamera';
+}
+$('camBtn').onclick = () => CAM.on ? stopCam() : startCam();
+
+// Foto: membuka kamera bawaan HP, jalur ini tidak diblokir oleh Apps Script
+$('camFile').onchange = async e => {
+  const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+  unlockAudio(); scanAlert('Membaca foto…', 'warn');
+  let text = null;
+  try{
+    if ('BarcodeDetector' in window){
+      try{
+        const det = new BarcodeDetector({ formats: ['code_128'] });
+        const found = await det.detect(await createImageBitmap(f));
+        if (found.length) text = found[0].rawValue;
+      }catch(_){}
+    }
+    if (!text){
+      await ensureLib();
+      const h5 = new Html5Qrcode('camTmp', Object.assign(camCfg(), { useBarCodeDetectorIfSupported: false }));
+      try{ const r = await h5.scanFile(f, false); text = typeof r === 'string' ? r : (r && r.decodedText); }
+      finally{ try{ h5.clear(); }catch(_){} }
+    }
+  }catch(_){}
+  if (text){ if (navigator.vibrate) navigator.vibrate(60); SC.q.push(String(text).trim()); pumpScan(); }
+  else { scanAlert('Barcode tidak terbaca dari foto. Dekatkan kamera, pastikan barcode terang, tajam, dan memenuhi frame, lalu ulangi.', 'err'); beep(false); }
+};
+</script>
+</body>
+</html>

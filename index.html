@@ -137,7 +137,22 @@ tr.wait td{background:#fffbe8}
 td.msgc{white-space:normal;min-width:200px}
 .camrow{display:flex;gap:10px;margin-top:10px}
 .camrow .btn{flex:1;text-align:center;margin:0;text-decoration:none}
-#camBox{margin-top:12px;border:2px solid var(--ink);border-radius:6px;padding:8px;background:#111}
+#camBox{margin-top:12px;border:2px solid var(--ink);border-radius:6px;padding:8px;background:#111;position:sticky;top:62px;z-index:7;scroll-margin-top:62px}
+#camBox.ok{border-color:var(--ok);box-shadow:0 0 0 4px var(--ok)}
+#camBox.err{border-color:var(--danger);box-shadow:0 0 0 4px var(--danger)}
+.camsteps{display:flex;gap:6px;margin-bottom:6px}
+.cs{flex:1;min-width:0;text-align:center;padding:7px 4px;border-radius:5px;background:#2a3642;color:#9fb0bf;font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cs.active{background:var(--accent);color:var(--accent-ink)}
+.cs.done{background:var(--ok);color:#fff}
+.camflash{border-radius:5px;padding:10px 12px;margin-bottom:6px;font-weight:700;font-size:16px;line-height:1.3;background:#fff;color:var(--ink)}
+.camflash.ok{background:#d6f0de;color:#0f4d2c}
+.camflash.err{background:#fbd5d1;color:#8a1b13}
+.camflash.warn{background:#fff0c2;color:#5a4300}
+.camauto{display:flex;gap:8px;align-items:center;margin:8px 0 0;color:#c9d3dc;font-weight:600;font-size:14px}
+.camauto input{min-height:0!important;width:auto}
+body.camopen #scanAlert{display:none!important}
+#camView{max-height:40vh;overflow:hidden}
+#camView video{width:100%;max-height:36vh;object-fit:cover;border-radius:4px}
 #camView{width:100%;min-height:120px}
 #camBox .hint{color:#c9d3dc;margin-top:8px}
 .pbatch{margin-top:12px;padding:10px 14px;border:2px solid var(--ink);border-radius:6px;background:#fffbe8;line-height:1.45}
@@ -215,7 +230,13 @@ body.scanmode #toast.show{display:block;left:12px;right:12px;bottom:calc(80px + 
         <label class="btn ghost small" for="camFile">Ambil foto barcode</label>
         <input id="camFile" type="file" accept="image/*" capture="environment" class="hidden">
       </div>
-      <div id="camBox" class="hidden"><div id="camView"></div><p class="hint" id="camHint"></p></div>
+      <div id="camBox" class="hidden">
+        <div class="camsteps"><span id="cs1" class="cs active">1 · Scan label internal</span><span id="cs2" class="cs">2 · QR label eksternal</span></div>
+        <div id="camFlash" class="camflash warn">Kamera aktif…</div>
+        <div id="camView"></div>
+        <p class="hint" id="camHint"></p>
+        <label class="camauto"><input type="checkbox" id="camAuto"> Tutup kamera otomatis setelah satu box lengkap</label>
+      </div>
       <div id="camTmp" class="hidden"></div>
       <div id="scanAlert" class="alert hidden" role="alert" aria-live="assertive"></div>
       <div id="batchBox" class="pbatch hidden"></div>
@@ -313,6 +334,7 @@ const ROLE_LABEL = { admin: 'Buat Label', prep: 'Preparation', qc: 'Final Check 
 const SC = { role: null, list: [], q: [], busy: false, pumping: false, batch: null, pendingQr: null };
 
 function beep(ok){
+  if (navigator.vibrate) navigator.vibrate(ok ? 70 : [220, 90, 220]);
   try{
     window.__ac = window.__ac || new (window.AudioContext || window.webkitAudioContext)();
     const o = window.__ac.createOscillator(), g = window.__ac.createGain();
@@ -321,7 +343,10 @@ function beep(ok){
     o.start(); o.stop(window.__ac.currentTime + (ok ? .1 : .6));
   }catch(_){}
 }
-function scanAlert(text, cls){ const a = $('scanAlert'); a.className = 'alert ' + cls; a.textContent = text; }
+function scanAlert(text, cls){
+  const a = $('scanAlert'); a.className = 'alert ' + cls; a.textContent = text;
+  if (CAM.on) camFlash(text, cls);            // saat kamera menyala, tampilkan juga di atas kamera
+}
 // di HP jangan memaksa fokus (keyboard layar akan menutupi halaman); scanner USB/Bluetooth tetap jalan di komputer
 const focusScan = () => { if (!mobile() && !$('scanApp').classList.contains('hidden')) $('scanInput').focus(); };
 
@@ -329,8 +354,8 @@ function initScan(role){
   SC.role = role; SC.list = []; SC.q = []; SC.batch = null; SC.pendingQr = null; stopCam();
   $('scanTitle').textContent = ROLE_LABEL[role];
   $('scanHint').textContent = role === 'prep'
-    ? 'Per box: scan barcode internal (YCI), lalu scan QR label eksternal (Toyota) di kanan bawah label. Pasangan ini dicatat. Setelah semua benar, tekan Submit.'
-    : 'Per box: scan barcode internal, lalu QR label eksternal. Harus SAMA PERSIS dengan pasangan yang dicatat di Preparation dan satu kelompok submit yang sama: tidak boleh kurang, lebih, tertukar, atau campur kelompok lain.';
+    ? 'Per box: scan barcode internal (YCI), lalu scan QR label eksternal (Toyota) di kanan bawah label. Pasangan ini dicatat. Tips: tempel label eksternal di dekat label internal, lalu bidik KEDUANYA sekaligus dengan kamera (satu bidikan = satu box). Setelah semua benar, tekan Submit.'
+    : 'Per box: scan barcode internal, lalu QR label eksternal. Harus SAMA PERSIS dengan pasangan yang dicatat di Preparation dan satu kelompok submit yang sama: tidak boleh kurang, lebih, tertukar, atau campur kelompok lain. Tips: bidik label internal dan eksternal sekaligus.';
   $('scanAlert').className = 'alert hidden';
   renderScan(); loadScanHistory(); setTimeout(focusScan, 100);
 }
@@ -366,6 +391,7 @@ function renderScan(){
 
   $('scanSubmit').disabled = !SC.list.length || bad || !!waiting || SC.busy || missing.length > 0;
   $('scanSubmit').textContent = 'Submit' + (SC.list.length ? ' (' + SC.list.length + ')' : '');
+  updateCamSteps();
 }
 
 $('scanInput').onkeydown = e => {
@@ -385,7 +411,8 @@ async function pairRow(row, text){
   if (r.ok){
     row.qr = { raw: text, kanban: r.kanban, serial: r.serial, uid: r.uid };
     row.msg = (SC.role === 'qc' ? 'SESUAI dengan Preparation' : 'OK') + ' · QR ' + (r.kanban ? 'KBN' + r.kanban : 'terbaca');
-    scanAlert('✓ Label eksternal cocok — ' + row.code, 'ok'); beep(true);
+    scanAlert('✓ Box lengkap · label eksternal cocok — ' + row.code, 'ok'); beep(true);
+    if ($('camAuto') && $('camAuto').checked && CAM.on) setTimeout(stopCam, 900);
   } else {
     row.ok = false; row.msg = r.msg;
     scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err');
@@ -395,22 +422,29 @@ async function pairRow(row, text){
 async function pumpScan(){
   if (SC.pumping) return; SC.pumping = true;
   while (SC.q.length){
-    const text = SC.q.shift();
+    const item = SC.q.shift();
+    const cam = typeof item !== 'string', text = cam ? item.t : item;     // cam = datang dari kamera
     try{
       if (isQr(text)){
         // ---- QR label eksternal ----
+        if (SC.list.some(x => x.qr && x.qr.raw === text) || SC.pendingQr === text){
+          if (!cam) scanAlert('QR ini sudah discan di daftar ini.', 'warn');
+          continue;
+        }
         const waiting = SC.list.find(x => x.ok && !x.qr);
         if (waiting) await pairRow(waiting, text);
         else if (SC.pendingQr){ scanAlert('QR sudah diterima, belum ada barcode internal. Scan barcode internal box-nya dulu.', 'warn'); beep(false); }
         else { SC.pendingQr = text; scanAlert('QR diterima. Sekarang scan barcode internal box-nya.', 'warn'); beep(true); }
       } else if (looksExternalBarcode(text)){
+        if (cam) continue;
         scanAlert('Itu barcode biasa di label eksternal. Yang discan adalah QR (kotak hitam-putih di kanan bawah label Toyota).', 'warn'); beep(false);
       } else {
         // ---- barcode internal ----
         const waiting = SC.list.find(x => x.ok && !x.qr);
         if (waiting){ scanAlert('Selesaikan dulu box sebelumnya: scan QR label eksternal untuk ' + waiting.code + ' (atau hapus barisnya).', 'warn'); beep(false); renderScan(); continue; }
         if (SC.list.some(x => x.code.toUpperCase() === text.toUpperCase())){
-          scanAlert('Barcode ' + text + ' sudah ada di daftar ini.', 'warn'); beep(false); continue;
+          if (!cam){ scanAlert('Barcode ' + text + ' sudah ada di daftar ini.', 'warn'); beep(false); }
+          continue;
         }
         const r = await run('scanCheck', TOKEN, text, SC.list.filter(x => x.ok).map(x => x.code));
         const row = { code: r.code || text, item: r.item || '', ok: !!r.ok, qr: null,
@@ -419,7 +453,7 @@ async function pumpScan(){
         if (r.ok && SC.role === 'qc' && !SC.batch && r.batch) SC.batch = { codes: r.batch, by: r.prepBy, time: r.prepTime };
         if (r.ok){
           if (SC.pendingQr){ const q = SC.pendingQr; SC.pendingQr = null; await pairRow(row, q); }
-          else { scanAlert('✓ ' + row.code + (row.item ? ' · ' + row.item : '') + ' — sekarang scan QR label eksternal.', 'ok'); beep(true); }
+          else { scanAlert('✓ Label internal OK: ' + row.code + (row.item ? ' · ' + row.item : '') + '. LANGKAH 2: scan QR label eksternal.', 'ok'); beep(true); }
         } else { scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err'); }
       }
     }catch(e){
@@ -473,7 +507,7 @@ document.addEventListener('click', e => { if (!e.target.closest('button,input,a'
 
 
 /* ===== Scan lewat kamera HP ===== */
-const CAM = { h5: null, on: false, last: {} };
+const CAM = { h5: null, on: false, last: {}, stream: null, timer: null, mode: '', warnAt: 0, lastMsg: null, fl: null };
 function loadScript_(src){
   return new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = src; s.onload = res;
@@ -494,25 +528,114 @@ function unlockAudio(){
 }
 const camCfg = () => ({ formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.QR_CODE], useBarCodeDetectorIfSupported: true, verbose: false });
 
+const INTERNAL_FMT = /^[A-Z0-9.\-]+-\d{6}$/i;     // format barcode internal: PARTNO-000001
+const camSeen = text => {                          // true jika kode yang sama baru saja dibaca (masih di depan kamera)
+  const now = Date.now();
+  if (CAM.last[text] && now - CAM.last[text] < 3000) return true;
+  CAM.last[text] = now; return false;
+};
+// kode yang sudah ada di daftar (atau QR yang sudah ditampung) tidak diperiksa ulang
+const isKnown = t => SC.pendingQr === t || SC.list.some(x => x.code.toUpperCase() === t.toUpperCase() || (x.qr && x.qr.raw === t));
+const camPush = text => {
+  if (isKnown(text)) return false;
+  camFlash('Terbaca: ' + (isQr(text) ? 'QR label eksternal' : text) + ' · memeriksa…', 'warn');
+  SC.q.push({ t: text });
+  return true;
+};
+
+// Penunjuk langkah di atas kamera: langkah 1 (internal) dan langkah 2 (QR eksternal)
+function updateCamSteps(){
+  const s1 = $('cs1'), s2 = $('cs2'), waiting = SC.list.find(x => x.ok && !x.qr);
+  if (waiting){
+    s1.className = 'cs done'; s1.textContent = '1 ✓ ' + waiting.code;
+    s2.className = 'cs active'; s2.textContent = '2 · Scan QR label eksternal';
+  } else if (SC.pendingQr){
+    s1.className = 'cs active'; s1.textContent = '1 · Scan label internal';
+    s2.className = 'cs done'; s2.textContent = '2 ✓ QR diterima';
+  } else {
+    s1.className = 'cs active'; s1.textContent = '1 · Scan label internal';
+    s2.className = 'cs'; s2.textContent = '2 · QR label eksternal';
+  }
+}
+function camFlash(text, cls){
+  CAM.lastMsg = { t: text, c: cls };
+  const f = $('camFlash'); f.className = 'camflash ' + (cls || ''); f.textContent = text;
+  const b = $('camBox'); b.classList.remove('ok', 'err');
+  if (cls === 'ok' || cls === 'err'){ b.classList.add(cls); clearTimeout(CAM.fl); CAM.fl = setTimeout(() => b.classList.remove('ok', 'err'), 1500); }
+}
+
+// Pilih dari semua kode yang terlihat: barcode internal + QR eksternal. Barcode lain di label Toyota (vertikal, Supplier Data) diabaikan.
+function pickCodes(found){
+  const texts = [...new Set(found.map(c => String(c.rawValue || '').trim()).filter(Boolean))];
+  const qrs = texts.filter(isQr);
+  const c128 = texts.filter(t => !isQr(t));
+  let internals = c128.filter(t => INTERNAL_FMT.test(t));
+  // tanpa label eksternal di bidikan, kode lain diteruskan agar server yang menilai (misal salah label)
+  if (!qrs.length) internals = internals.concat(c128.filter(t => !INTERNAL_FMT.test(t) && !looksExternalBarcode(t)));
+  return { internals: internals, qrs: qrs };
+}
+
+// Mode "bidik sekali": satu frame bisa memuat barcode internal DAN QR eksternal
+function handleFrame(found){
+  const p = pickCodes(found);
+  if (p.internals.length > 1 || p.qrs.length > 1){
+    if (Date.now() - CAM.warnAt > 2500){ CAM.warnAt = Date.now(); scanAlert('Terlihat lebih dari satu label dalam bidikan. Arahkan kamera ke SATU box saja.', 'warn'); }
+    return;                                         // jangan memasangkan jika ada lebih dari satu kandidat
+  }
+  let any = false;
+  p.internals.concat(p.qrs).forEach(t => { if (!camSeen(t) && camPush(t)) any = true; });   // urutan: internal dulu, lalu QR
+  if (any) pumpScan();
+}
+
+// jalur html5-qrcode (satu kode per frame), dipakai bila browser tidak punya BarcodeDetector
 function onCamCode(text){
   text = String(text || '').trim(); if (!text) return;
-  const now = Date.now();
-  if (CAM.last[text] && now - CAM.last[text] < 3000) return;      // barcode yang sama masih di depan kamera
-  CAM.last[text] = now;
-  if (navigator.vibrate) navigator.vibrate(60);
-  SC.q.push(text); pumpScan();
+  if (looksExternalBarcode(text) || camSeen(text)) return;
+  if (camPush(text)) pumpScan();
+}
+
+async function nativeSupported(){
+  try{
+    if (!('BarcodeDetector' in window)) return false;
+    const f = await BarcodeDetector.getSupportedFormats();
+    return f.includes('qr_code') && f.includes('code_128');
+  }catch(_){ return false; }
+}
+async function startNative(){
+  CAM.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  const v = document.createElement('video');
+  v.setAttribute('playsinline', ''); v.muted = true; v.autoplay = true; v.srcObject = CAM.stream; v.style.width = '100%';
+  $('camView').innerHTML = ''; $('camView').appendChild(v);
+  await v.play();
+  const det = new BarcodeDetector({ formats: ['code_128', 'qr_code'] });
+  CAM.mode = 'native'; CAM.on = true;
+  const tick = async () => {
+    if (!CAM.on || CAM.mode !== 'native') return;
+    try{ if (v.readyState >= 2){ const found = await det.detect(v); if (found.length) handleFrame(found); } }catch(_){}
+    CAM.timer = setTimeout(tick, 120);
+  };
+  tick();
 }
 async function startCam(){
   unlockAudio();
   $('camBox').classList.remove('hidden'); $('camHint').textContent = 'Membuka kamera…';
+  CAM.lastMsg = null; document.body.classList.add('camopen'); updateCamSteps();
+  setTimeout(() => $('camBox').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
   try{
-    await ensureLib();
-    CAM.h5 = new Html5Qrcode('camView', camCfg());
-    await CAM.h5.start({ facingMode: 'environment' },
-      { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * .92), height: Math.floor(Math.min(h, w * .8) * .85) }) },
-      onCamCode, () => {});
-    CAM.on = true; $('camBtn').textContent = 'Tutup kamera';
-    $('camHint').textContent = 'Arahkan ke barcode. Boleh scan berturut-turut tanpa menutup kamera.';
+    if (await nativeSupported()){
+      await startNative();
+      $('camHint').textContent = 'Mode bidik sekali: arahkan ke label internal DAN label eksternal sekaligus (satu box saja per bidikan). Pasangan terbaca otomatis.';
+    } else {
+      await ensureLib();
+      CAM.h5 = new Html5Qrcode('camView', camCfg());
+      await CAM.h5.start({ facingMode: 'environment' },
+        { fps: 10, qrbox: (w, h) => ({ width: Math.floor(w * .92), height: Math.floor(Math.min(h, w * .8) * .85) }) },
+        onCamCode, () => {});
+      CAM.mode = 'h5'; CAM.on = true;
+      $('camHint').textContent = 'Arahkan ke barcode internal, lalu ke QR label eksternal. Boleh scan berturut-turut tanpa menutup kamera.';
+    }
+    $('camBtn').textContent = 'Tutup kamera';
+    camFlash('Kamera aktif. Arahkan ke label internal' + (CAM.mode === 'native' ? ' dan label eksternal.' : ', lalu ke QR label eksternal.'), 'warn');
   }catch(e){
     await stopCam();
     const raw = String(e && (e.name ? e.name + ': ' + (e.message || '') : e.message) || e).slice(0, 120);
@@ -523,33 +646,43 @@ async function startCam(){
   }
 }
 async function stopCam(){
-  try{ if (CAM.h5){ if (CAM.on) await CAM.h5.stop(); await CAM.h5.clear(); } }catch(_){}
-  CAM.h5 = null; CAM.on = false;
+  const wasOn = CAM.on, last = CAM.lastMsg;
+  CAM.on = false; clearTimeout(CAM.timer); document.body.classList.remove('camopen');
+  try{ if (CAM.stream) CAM.stream.getTracks().forEach(t => t.stop()); }catch(_){}
+  CAM.stream = null;
+  try{ if (CAM.h5){ if (CAM.mode === 'h5') await CAM.h5.stop(); await CAM.h5.clear(); } }catch(_){}
+  CAM.h5 = null; CAM.mode = '';
   $('camBox').classList.add('hidden'); $('camView').innerHTML = ''; $('camBtn').textContent = 'Buka kamera';
+  if (wasOn && last && last.c !== 'warn') scanAlert(last.t, last.c);      // hasil terakhir tetap terlihat setelah kamera ditutup
 }
 $('camBtn').onclick = () => CAM.on ? stopCam() : startCam();
 
-// Foto: membuka kamera bawaan HP, jalur ini tidak diblokir oleh Apps Script
+// Foto: membuka kamera bawaan HP. Satu foto yang memuat kedua label sudah cukup.
 $('camFile').onchange = async e => {
   const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
   unlockAudio(); scanAlert('Membaca foto…', 'warn');
-  let text = null;
+  let internals = [], qrs = [], single = null;
   try{
-    if ('BarcodeDetector' in window){
+    if (await nativeSupported()){
       try{
         const det = new BarcodeDetector({ formats: ['code_128', 'qr_code'] });
-        const found = await det.detect(await createImageBitmap(f));
-        if (found.length) text = found[0].rawValue;
+        const p = pickCodes(await det.detect(await createImageBitmap(f)));
+        internals = p.internals; qrs = p.qrs;
       }catch(_){}
     }
-    if (!text){
+    if (!internals.length && !qrs.length){
       await ensureLib();
       const h5 = new Html5Qrcode('camTmp', Object.assign(camCfg(), { useBarCodeDetectorIfSupported: false }));
-      try{ const r = await h5.scanFile(f, false); text = typeof r === 'string' ? r : (r && r.decodedText); }
+      try{ const r = await h5.scanFile(f, false); single = typeof r === 'string' ? r : (r && r.decodedText); }
       finally{ try{ h5.clear(); }catch(_){} }
     }
   }catch(_){}
-  if (text){ if (navigator.vibrate) navigator.vibrate(60); SC.q.push(String(text).trim()); pumpScan(); }
+  if (internals.length > 1 || qrs.length > 1){
+    scanAlert('Terlihat lebih dari satu label di foto. Foto SATU box saja.', 'err'); beep(false); return;
+  }
+  const texts = internals.concat(qrs);
+  if (single) texts.push(String(single).trim());
+  if (texts.length){ if (navigator.vibrate) navigator.vibrate(60); texts.forEach(t => SC.q.push(t)); pumpScan(); }
   else { scanAlert('Barcode tidak terbaca dari foto. Dekatkan kamera, pastikan barcode terang, tajam, dan memenuhi frame, lalu ulangi.', 'err'); beep(false); }
 };
 </script>

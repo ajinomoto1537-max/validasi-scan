@@ -9,7 +9,7 @@
  *  PENGATURAN: ganti teks di bawah dengan URL web app Apps Script Anda
  *  (Deploy > Manage deployments > "Web app URL", berakhiran /exec)
  * ============================================================ */
-const API_URL = 'https://script.google.com/macros/s/AKfycbynLsktnC6zCWXm9dr7Hh16akGFgfnaHn7_ozDLpB0P87aOSDduj54H0YtRtorEEWZjcg/exec';
+const API_URL = 'Phttps://script.google.com/macros/s/AKfycbynLsktnC6zCWXm9dr7Hh16akGFgfnaHn7_ozDLpB0P87aOSDduj54H0YtRtorEEWZjcg/exec';
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
@@ -159,6 +159,13 @@ body.camopen #scanAlert{display:none!important}
 .pbatch.done{background:#e6f4ea;border-color:var(--ok);color:var(--ok)}
 .pbatch .miss{max-height:150px;overflow:auto;margin-top:6px;font-weight:700;font-size:14px}
 .pbatch summary{cursor:pointer;font-weight:600;margin-top:4px}
+.remainbox{margin-top:12px;padding:10px 14px;border:2px solid #e0a800;border-radius:6px;background:#fffbe8;line-height:1.45}
+.remainbox.done{background:#e6f4ea;border-color:var(--ok);color:var(--ok)}
+.remainbox .rhead{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.remainbox details{margin-top:6px}
+.remainbox summary{cursor:pointer;font-weight:600}
+.remainbox .miss{max-height:160px;overflow:auto;margin-top:6px;font-weight:700;font-size:14px}
+.remainbox .miss span{font-weight:400;color:var(--muted)}
 
 /* ===== Halaman scan: SELALU tampilan HP (juga di komputer) ===== */
 body.scanmode{background:#c5d0d8}
@@ -225,6 +232,7 @@ body.scanmode #toast.show{display:block;left:12px;right:12px;bottom:calc(80px + 
       <label for="scanInput">Scan barcode</label>
       <input id="scanInput" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Arahkan scanner ke barcode…">
       <p id="scanStep" class="stepline"></p>
+      <div id="remainBox" class="remainbox hidden"></div>
       <div class="camrow">
         <button class="btn ghost small" id="camBtn" type="button">Buka kamera</button>
         <label class="btn ghost small" for="camFile">Ambil foto barcode</label>
@@ -235,7 +243,7 @@ body.scanmode #toast.show{display:block;left:12px;right:12px;bottom:calc(80px + 
         <div id="camFlash" class="camflash warn">Kamera aktif…</div>
         <div id="camView"></div>
         <p class="hint" id="camHint"></p>
-        <label class="camauto"><input type="checkbox" id="camAuto"> Tutup kamera otomatis setelah satu box lengkap</label>
+        <label class="camauto"><input type="checkbox" id="camAuto" checked> Tutup kamera otomatis setelah satu box lengkap</label>
       </div>
       <div id="camTmp" class="hidden"></div>
       <div id="scanAlert" class="alert hidden" role="alert" aria-live="assertive"></div>
@@ -333,6 +341,19 @@ $('logoutBtn').onclick = async () => {
 const ROLE_LABEL = { admin: 'Buat Label', prep: 'Preparation', qc: 'Final Check Inspection' };
 const SC = { role: null, list: [], q: [], busy: false, pumping: false, batch: null, pendingQr: null };
 
+// suara pengumuman (Bahasa Indonesia) setelah scan berhasil
+function speak(text){
+  try{
+    if (!('speechSynthesis' in window)) return;
+    const ss = window.speechSynthesis;
+    ss.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'id-ID'; u.rate = 1; u.volume = 1;
+    const v = ss.getVoices().find(x => /^id([-_]|$)/i.test(x.lang));
+    if (v) u.voice = v;
+    setTimeout(() => ss.speak(u), 120);      // jeda singkat agar tidak bentrok dengan bunyi beep
+  }catch(_){}
+}
 function beep(ok){
   if (navigator.vibrate) navigator.vibrate(ok ? 70 : [220, 90, 220]);
   try{
@@ -357,7 +378,7 @@ function initScan(role){
     ? 'Per box: scan barcode internal (YCI), lalu scan QR label eksternal (Toyota) di kanan bawah label. Pasangan ini dicatat. Tips: tempel label eksternal di dekat label internal, lalu bidik KEDUANYA sekaligus dengan kamera (satu bidikan = satu box). Setelah semua benar, tekan Submit.'
     : 'Per box: scan barcode internal, lalu QR label eksternal. Harus SAMA PERSIS dengan pasangan yang dicatat di Preparation dan satu kelompok submit yang sama: tidak boleh kurang, lebih, tertukar, atau campur kelompok lain. Tips: bidik label internal dan eksternal sekaligus.';
   $('scanAlert').className = 'alert hidden';
-  renderScan(); loadScanHistory(); setTimeout(focusScan, 100);
+  SC.remain = null; SC.remainErr = false; renderScan(); loadScanHistory(); loadRemain(); setTimeout(focusScan, 100);
 }
 
 function renderScan(){
@@ -392,6 +413,7 @@ function renderScan(){
   $('scanSubmit').disabled = !SC.list.length || bad || !!waiting || SC.busy || missing.length > 0;
   $('scanSubmit').textContent = 'Submit' + (SC.list.length ? ' (' + SC.list.length + ')' : '');
   updateCamSteps();
+  renderRemain();
 }
 
 $('scanInput').onkeydown = e => {
@@ -411,11 +433,12 @@ async function pairRow(row, text){
   if (r.ok){
     row.qr = { raw: text, kanban: r.kanban, serial: r.serial, uid: r.uid };
     row.msg = (SC.role === 'qc' ? 'SESUAI dengan Preparation' : 'OK') + ' · QR ' + (r.kanban ? 'KBN' + r.kanban : 'terbaca');
-    scanAlert('✓ Box lengkap · label eksternal cocok — ' + row.code, 'ok'); beep(true);
+    scanAlert('✓ Box lengkap · label eksternal cocok — ' + row.code, 'ok'); beep(true); speak('Scan label eksternal berhasil');
     if ($('camAuto') && $('camAuto').checked && CAM.on) setTimeout(stopCam, 900);
   } else {
     row.ok = false; row.msg = r.msg;
     scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err');
+    speak(r.mismatch ? 'Label eksternal tidak cocok' : 'Scan label eksternal salah');
   }
 }
 
@@ -433,17 +456,17 @@ async function pumpScan(){
         }
         const waiting = SC.list.find(x => x.ok && !x.qr);
         if (waiting) await pairRow(waiting, text);
-        else if (SC.pendingQr){ scanAlert('QR sudah diterima, belum ada barcode internal. Scan barcode internal box-nya dulu.', 'warn'); beep(false); }
+        else if (SC.pendingQr){ scanAlert('QR sudah diterima, belum ada barcode internal. Scan barcode internal box-nya dulu.', 'warn'); beep(false); speak('Scan salah, scan dulu barcode internal'); }
         else { SC.pendingQr = text; scanAlert('QR diterima. Sekarang scan barcode internal box-nya.', 'warn'); beep(true); }
       } else if (looksExternalBarcode(text)){
         if (cam) continue;
-        scanAlert('Itu barcode biasa di label eksternal. Yang discan adalah QR (kotak hitam-putih di kanan bawah label Toyota).', 'warn'); beep(false);
+        scanAlert('Itu barcode biasa di label eksternal. Yang discan adalah QR (kotak hitam-putih di kanan bawah label Toyota).', 'warn'); beep(false); speak('Scan salah, yang discan harus QR label eksternal');
       } else {
         // ---- barcode internal ----
         const waiting = SC.list.find(x => x.ok && !x.qr);
-        if (waiting){ scanAlert('Selesaikan dulu box sebelumnya: scan QR label eksternal untuk ' + waiting.code + ' (atau hapus barisnya).', 'warn'); beep(false); renderScan(); continue; }
+        if (waiting){ scanAlert('Selesaikan dulu box sebelumnya: scan QR label eksternal untuk ' + waiting.code + ' (atau hapus barisnya).', 'warn'); beep(false); speak('Scan salah, scan dulu QR label eksternal'); renderScan(); continue; }
         if (SC.list.some(x => x.code.toUpperCase() === text.toUpperCase())){
-          if (!cam){ scanAlert('Barcode ' + text + ' sudah ada di daftar ini.', 'warn'); beep(false); }
+          if (!cam){ scanAlert('Barcode ' + text + ' sudah ada di daftar ini.', 'warn'); beep(false); speak('Barcode sudah discan'); }
           continue;
         }
         const r = await run('scanCheck', TOKEN, text, SC.list.filter(x => x.ok).map(x => x.code));
@@ -453,8 +476,8 @@ async function pumpScan(){
         if (r.ok && SC.role === 'qc' && !SC.batch && r.batch) SC.batch = { codes: r.batch, by: r.prepBy, time: r.prepTime };
         if (r.ok){
           if (SC.pendingQr){ const q = SC.pendingQr; SC.pendingQr = null; await pairRow(row, q); }
-          else { scanAlert('✓ Label internal OK: ' + row.code + (row.item ? ' · ' + row.item : '') + '. LANGKAH 2: scan QR label eksternal.', 'ok'); beep(true); }
-        } else { scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err'); }
+          else { scanAlert('✓ Label internal OK: ' + row.code + (row.item ? ' · ' + row.item : '') + '. LANGKAH 2: scan QR label eksternal.', 'ok'); beep(true); speak('Scan label internal berhasil, lanjut scan QR label eksternal'); }
+        } else { scanAlert('✗ ' + r.msg + '  [' + row.code + ']', 'err'); beep(false); toast(r.msg, 'err'); speak(r.mismatch ? 'Label internal tidak cocok' : 'Scan label internal salah'); }
       }
     }catch(e){
       if (expired(e)){ SC.q = []; break; }
@@ -481,17 +504,54 @@ $('scanSubmit').onclick = async () => {
     if (r.saved){
       SC.list = []; SC.pendingQr = null;
       scanAlert('✓ ' + r.saved + ' box berhasil disubmit (' + r.time + ').', 'ok'); beep(true);
-      loadScanHistory();
+      loadScanHistory(); loadRemain();
     } else {
       const m = {}, general = [];
       r.rejected.forEach(x => { if (x.code) m[x.code] = x.msg; else general.push(x.msg); });
       SC.list.forEach(x => { if (m[x.code]){ x.ok = false; x.msg = m[x.code]; } });
       scanAlert(general.length ? 'Submit dibatalkan, tidak ada yang tersimpan. ' + general[0]
-        : 'Submit dibatalkan, tidak ada yang tersimpan. Hapus barcode yang merah lalu submit lagi.', 'err'); beep(false);
+        : 'Submit dibatalkan, tidak ada yang tersimpan. Hapus barcode yang merah lalu submit lagi.', 'err'); beep(false); speak('Submit gagal, ada yang tidak cocok');
     }
   }catch(e){ if (!expired(e)){ scanAlert(errText(e), 'err'); beep(false); } }
   SC.busy = false; renderScan(); focusScan();
 };
+
+
+// ===== Remain Final Check: barcode hasil Preparation yang belum di-Final Check =====
+async function loadRemain(){
+  if (SC.role !== 'qc'){ SC.remain = null; renderRemain(); return; }
+  try{ SC.remain = await run('qcRemain', TOKEN); }
+  catch(e){ if (!expired(e)) SC.remainErr = true; }
+  renderRemain();
+}
+function renderRemain(){
+  const box = $('remainBox'); if (!box) return;
+  if (SC.role !== 'qc'){ box.className = 'remainbox hidden'; box.innerHTML = ''; return; }
+  if (!SC.remain){
+    box.className = 'remainbox';
+    box.innerHTML = '<div class="rhead"><span>' + (SC.remainErr ? 'Gagal memuat sisa Final Check.' : 'Memuat sisa Final Check…') + '</span>'
+      + '<button class="btn ghost small" type="button" data-rf="1">Muat ulang</button></div>';
+    return;
+  }
+  const open = new Set([...box.querySelectorAll('details[open]')].map(d => d.dataset.k));
+  // barcode yang sudah discan lengkap di daftar saat ini (belum di-submit) tidak dihitung sisa
+  const have = new Set(SC.list.filter(x => x.ok && x.qr).map(x => x.code.toUpperCase()));
+  let remain = 0, html = '', nGroups = 0;
+  SC.remain.groups.forEach(g => {
+    const left = g.items.filter(i => !have.has(i.code.toUpperCase()));
+    if (!left.length) return;
+    remain += left.length; nGroups++;
+    html += '<details data-k="' + esc(g.key) + '"' + (open.has(g.key) ? ' open' : '') + '><summary>Preparation ' + esc(g.by) + ' (' + esc(g.time) + '): '
+      + '<b>' + left.length + ' belum</b> dari ' + g.total + '</summary><div class="miss">'
+      + left.map(i => esc(i.code) + (i.item ? ' <span>· ' + esc(i.item) + '</span>' : '')).join('<br>') + '</div></details>';
+  });
+  box.className = 'remainbox' + (remain ? '' : ' done');
+  box.innerHTML = '<div class="rhead"><span>' + (remain
+      ? '<b>Remain: ' + remain + ' box belum di-Final Check</b> (' + nGroups + ' kelompok Preparation)'
+      : '<b>Tidak ada sisa.</b> Semua hasil Preparation sudah di-Final Check.')
+    + '</span><button class="btn ghost small" type="button" data-rf="1">Muat ulang</button></div>' + html;
+}
+$('remainBox').onclick = e => { if (e.target.closest('[data-rf]')){ SC.remain = null; SC.remainErr = false; renderRemain(); loadRemain(); } };
 
 async function loadScanHistory(){
   try{
@@ -525,6 +585,7 @@ function unlockAudio(){
     window.__ac = window.__ac || new (window.AudioContext || window.webkitAudioContext)();
     if (window.__ac.state === 'suspended') window.__ac.resume();
   }catch(_){}
+  try{ if ('speechSynthesis' in window){ window.speechSynthesis.getVoices(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); } }catch(_){}
 }
 const camCfg = () => ({ formatsToSupport: [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.QR_CODE], useBarCodeDetectorIfSupported: true, verbose: false });
 
@@ -656,6 +717,8 @@ async function stopCam(){
   if (wasOn && last && last.c !== 'warn') scanAlert(last.t, last.c);      // hasil terakhir tetap terlihat setelah kamera ditutup
 }
 $('camBtn').onclick = () => CAM.on ? stopCam() : startCam();
+try{ const sv = localStorage.getItem('camAuto'); if (sv !== null) $('camAuto').checked = sv === '1'; }catch(_){}
+$('camAuto').onchange = () => { try{ localStorage.setItem('camAuto', $('camAuto').checked ? '1' : '0'); }catch(_){} };
 
 // Foto: membuka kamera bawaan HP. Satu foto yang memuat kedua label sudah cukup.
 $('camFile').onchange = async e => {
